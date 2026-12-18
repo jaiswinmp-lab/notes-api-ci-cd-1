@@ -1,35 +1,84 @@
-from flask import Flask, jsonify, request
 
-app = Flask(__name__)
-
-# Notes live in memory for now. They vanish when the app restarts.
-# In Week 2 we replace this list with a real database.
-notes = []
-next_id = 1
+import pytest
+import app as notes_app
 
 
-@app.get("/health")
-def health():
-    return jsonify({"status": "ok"})
+@pytest.fixture
+def client(monkeypatch):
+    # Reset notes before every test
+    monkeypatch.setattr(notes_app, "notes", [])
+    monkeypatch.setattr(notes_app, "next_id", 1)
+
+    notes_app.app.config["TESTING"] = True
+
+    with notes_app.app.test_client() as client:
+        yield client
 
 
-@app.get("/notes")
-def list_notes():
-    return jsonify(notes)
+def test_health_endpoint(client):
+    response = client.get("/health")
+
+    assert response.status_code == 200
+    assert response.json == {"status": "ok"}
 
 
-@app.post("/notes")
-def add_note():
-    global next_id
-    data = request.get_json(silent=True) or {}
-    text = data.get("text", "").strip()
-    if not text:
-        return jsonify({"error": "text is required"}), 400
-    note = {"id": next_id, "text": text}
-    next_id += 1
-    notes.append(note)
-    return jsonify(note), 201
+def test_get_all_notes(client):
+    response = client.get("/notes")
+
+    assert response.status_code == 200
+    assert response.json == []
 
 
-if __name__ == "__main__":
-    app.run(host="0.0.0.0", port=5000)
+def test_create_note(client):
+    response = client.post(
+        "/notes",
+        json={"text": "Learn GitHub Actions"}
+    )
+
+    assert response.status_code == 201
+    assert response.json == {
+        "id": 1,
+        "text": "Learn GitHub Actions"
+    }
+
+
+def test_create_note_without_text(client):
+    response = client.post("/notes", json={})
+
+    assert response.status_code == 400
+    assert response.json == {
+        "error": "text is required"
+    }
+
+
+def test_create_note_with_empty_text(client):
+    response = client.post(
+        "/notes",
+        json={"text": "   "}
+    )
+
+    assert response.status_code == 400
+
+
+def test_notes_list_after_creation(client):
+    client.post(
+        "/notes",
+        json={"text": "Practice Python"}
+    )
+
+    response = client.get("/notes")
+
+    assert response.status_code == 200
+    assert response.json == [
+        {"id": 1, "text": "Practice Python"}
+    ]
+
+
+def test_multiple_notes(client):
+    client.post("/notes", json={"text": "First note"})
+    client.post("/notes", json={"text": "Second note"})
+
+    response = client.get("/notes")
+
+    assert response.status_code == 200
+    assert len(response.json) == 2
