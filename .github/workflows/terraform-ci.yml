@@ -75,3 +75,7 @@ jobs:
           context: .
           push: true
           tags: ${{ secrets.DOCKER_USERNAME }}/notes-api:latest
+          env:
+  TF_VAR_subscription_id: ${{ secrets.TF_VAR_subscription_id }}
+  TF_VAR_acr_username: ${{ secrets.TF_VAR_acr_username }}
+  TF_VAR_acr_password: ${{ secrets.TF_VAR_acr_password }}
