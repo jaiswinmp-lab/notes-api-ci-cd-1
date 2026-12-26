@@ -1,39 +1,50 @@
+data "azurerm_resource_group" "existing" {
+  name = var.resource_group_name
+}
 
-terraform {
-  required_providers {
-    docker = {
-      source  = "kreuzwerker/docker"
-      version = "4.7.0"
+resource "azurerm_container_app_environment" "notes_env" {
+  name                = var.environment_name
+  location            = data.azurerm_resource_group.existing.location
+  resource_group_name = data.azurerm_resource_group.existing.name
+}
+
+resource "azurerm_container_app" "notes_api" {
+  name                         = var.container_app_name
+  container_app_environment_id = azurerm_container_app_environment.notes_env.id
+  resource_group_name          = data.azurerm_resource_group.existing.name
+  revision_mode                = "Single"
+
+  secret {
+    name  = "acr-password"
+    value = var.acr_password
+  }
+
+  registry {
+    server               = "${var.acr_name}.azurecr.io"
+    username             = var.acr_username
+    password_secret_name = "acr-password"
+  }
+
+  template {
+    min_replicas = 1
+    max_replicas = 1
+
+    container {
+      name   = "notes-api"
+      image  = "${var.acr_name}.azurecr.io/notes-api:v2"
+      cpu    = 0.25
+      memory = "0.5Gi"
     }
   }
-}
 
-provider "docker" {}
+  ingress {
+    external_enabled = true
+    target_port      = 5000
+    transport        = "auto"
 
-# Build the Notes API Docker image
-resource "docker_image" "notes_api" {
-  name = "notes-api:latest"
-
-  build {
-    context    = "${path.module}/.."
-    dockerfile = "Dockerfile"
+    traffic_weight {
+      percentage      = 100
+      latest_revision = true
+    }
   }
-
-  keep_locally = true
-}
-
-# Create and start the Notes API container
-resource "docker_container" "notes_api" {
-  name  = "notes-api-container"
-  image = docker_image.notes_api.image_id
-
-  ports {
-    internal = 5000
-    external = 5000
-  }
-}
-
-# Display application URL
-output "notes_api_url" {
-  value = "http://localhost:5000"
 }
